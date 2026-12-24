@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Экспертная система: выбор тура</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 800px; margin: 30px auto; padding: 0 15px; }
+  h1 { font-size: 22px; }
+  label { display: block; margin: 10px 0 4px; }
+  input, select { padding: 6px; width: 100%; box-sizing: border-box; }
+  button { margin-top: 15px; padding: 10px 20px; cursor: pointer; }
+  #result { margin-top: 20px; padding: 15px; border: 1px solid #ccc; background: #f9f9f9; }
+  #explain { margin-top: 15px; padding: 15px; border: 1px solid #999; background: #eef; display: none; }
+  .rule { margin: 6px 0; font-family: monospace; }
+  .fact { margin-left: 20px; color: #333; }
+  .formula { margin: 10px 0; padding: 8px; background: #dde; font-family: monospace; }
+</style>
+</head>
+<body>
+
+<h1>Экспертная система «Выбор тура»</h1>
+
+<label>Возраст клиента</label>
+<input id="age" type="number" value="35">
+
+<label>Бюджет (руб.)</label>
+<input id="budget" type="number" value="120000">
+
+<label>Тип отдыха</label>
+<select id="restType">
+  <option value="">— не выбрано —</option>
+  <option value="пляжный">пляжный</option>
+  <option value="экскурсионный">экскурсионный</option>
+  <option value="активный" selected>активный</option>
+  <option value="оздоровительный">оздоровительный</option>
+</select>
+
+<label>Прививки сделаны?</label>
+<select id="vaccinated">
+  <option value="да">да</option>
+  <option value="нет">нет</option>
+</select>
+
+<label>Виза требуется?</label>
+<select id="visa">
+  <option value="да">да</option>
+  <option value="нет">нет</option>
+</select>
+
+<label>Сезон</label>
+<select id="season">
+  <option value="высокий">высокий</option>
+  <option value="низкий">низкий</option>
+</select>
+
+<label>Паспорт действителен более 6 месяцев?</label>
+<select id="passport">
+  <option value="да">да</option>
+  <option value="нет">нет</option>
+</select>
+
+<button onclick="run()">Подобрать тур</button>
+
+<div id="result"></div>
+<div id="explain"></div>
+
+<script>
+// ---------- База знаний: продукционные правила ----------
+const rules = [
+  // --- ПЛЯЖНЫЙ ---
+  { id: 1, cond: f => f.restType === 'пляжный' && f.budget > 80000 && f.visa === 'нет',
+    concl: 'Тур «Пляж-Лайт» (T01)', cu: 0.8 },
+  { id: 2, cond: f => f.restType === 'пляжный' && f.budget > 150000 && f.visa === 'да',
+    concl: 'Тур «Пляж-Премиум» (T02)', cu: 0.85 },
+  { id: 6, cond: f => f.restType === 'пляжный' && f.season === 'низкий' && f.budget < 60000,
+    concl: 'Тур «Пляж-Эконом» (T06)', cu: 0.7 },
+  { id: 13, cond: f => f.restType === 'пляжный' && f.age > 60 && f.budget > 100000 && f.visa === 'нет',
+    concl: 'Тур «Пляж-Комфорт» (T07)', cu: 0.85 },
+  { id: 14, cond: f => f.restType === 'пляжный' && f.season === 'высокий' && f.budget > 120000 && f.visa === 'да',
+    concl: 'Тур «Пляж-Все включено» (T08)', cu: 0.9 },
+
+  // --- ЭКСКУРСИОННЫЙ ---
+  { id: 3, cond: f => f.restType === 'экскурсионный' && f.age < 60 && f.budget > 100000,
+    concl: 'Тур «Города Европы» (T03)', cu: 0.8 },
+  { id: 18, cond: f => f.restType === 'экскурсионный' && f.age > 60 && f.budget > 80000,
+    concl: 'Тур «Спокойный вояж» (T12)', cu: 0.8 },
+  { id: 20, cond: f => f.restType === 'экскурсионный' && f.visa === 'да' && f.budget > 120000,
+    concl: 'Тур «Европа-Гранд» (T14)', cu: 0.85 },
+
+  // --- АКТИВНЫЙ ---
+  { id: 4, cond: f => f.restType === 'активный' && f.age < 45 && f.vaccinated === 'да',
+    concl: 'Тур «Актив-Экстрим» (T04)', cu: 0.75 },
+  { id: 19, cond: f => f.restType === 'активный' && f.age >= 45 && f.age <= 60 && f.vaccinated === 'да' && f.budget > 90000,
+    concl: 'Тур «Актив-Комфорт» (T13)', cu: 0.75 },
+  { id: 21, cond: f => f.restType === 'активный' && f.visa === 'да' && f.vaccinated === 'да' && f.budget > 100000,
+    concl: 'Тур «Актив-Заграница» (T15)', cu: 0.8 },
+
+  // --- ОЗДОРОВИТЕЛЬНЫЙ ---
+  { id: 5, cond: f => f.restType === 'оздоровительный' && f.age > 50,
+    concl: 'Тур «Санаторий» (T05)', cu: 0.9 },
+  { id: 15, cond: f => f.restType === 'оздоровительный' && f.budget > 80000 && f.visa === 'нет',
+    concl: 'Тур «Курорт-Люкс» (T09)', cu: 0.85 },
+  { id: 16, cond: f => f.restType === 'оздоровительный' && f.age < 50 && f.budget < 70000,
+    concl: 'Тур «Санаторий-Эконом» (T10)', cu: 0.7 },
+  { id: 17, cond: f => f.restType === 'оздоровительный' && f.season === 'низкий' && f.budget > 60000,
+    concl: 'Тур «Спа-уикенд» (T11)', cu: 0.8 },
+  { id: 22, cond: f => f.restType === 'оздоровительный' && f.visa === 'да' && f.budget > 100000,
+    concl: 'Тур «Зарубежный санаторий» (T16)', cu: 0.85 },
+
+  // --- ОГРАНИЧЕНИЯ ---
+  { id: 7, cond: f => f.visa === 'да' && f.passport === 'нет',
+    concl: 'Отказ: продлить паспорт', cu: 1.0 },
+  { id: 8, cond: f => f.vaccinated === 'нет' && f.restType === 'активный',
+    concl: 'Отказ: сделать прививки', cu: 1.0 },
+  { id: 9, cond: f => f.chosen && f.season === 'высокий' && f.budget < 50000,
+    concl: 'Предложить альтернативу с меньшей стоимостью', cu: 0.9 },
+
+  // --- ЗАВЕРШЕНИЕ ---
+  { id: 10, cond: f => f.chosen && !f.restrictions,
+    concl: 'Тур рекомендован клиенту', cu: 1.0 },
+  { id: 11, cond: f => !f.restType,
+    concl: 'Запросить уточнение типа отдыха', cu: 1.0 },
+  { id: 12, cond: f => f.recommended,
+    concl: 'Зафиксировать в базе клиентов', cu: 1.0 },
+  { id: 23, cond: f => f.visa === 'да' && !f.chosen && f.restType !== '' && f.passport === 'да',
+    concl: 'Нет подходящего тура с визой — уточните бюджет или тип отдыха', cu: 1.0 }
+];
+
+// ---------- Машина вывода: прямая цепочка ----------
+let lastTrace = [];
+let lastFacts = null;
+
+function infer(facts) {
+  const trace = [];
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+    for (const r of rules) {
+      if (r.fired) continue;
+      if (r.cond(facts)) {
+        r.fired = true;
+
+        trace.push({
+          id: r.id,
+          concl: r.concl,
+          cu: r.cu,
+          snapshot: JSON.parse(JSON.stringify(facts))
+        });
+
+        if (r.concl.includes('T0') || r.concl.includes('T1')) {
+          facts.chosen = true;
+          facts.tour = r.concl;
+          facts.tourCu = r.cu;
+        }
+        if (r.concl.startsWith('Отказ')) {
+          facts.restrictions = true;
+          facts.refusal = r.concl;
+        }
+        if (r.concl === 'Тур рекомендован клиенту') {
+          facts.recommended = true;
+        }
+        changed = true;
+      }
+    }
+  }
+  return trace;
+}
+
+// ---------- Перемножение КУ ----------
+function totalCU(trace) {
+  if (trace.length === 0) return 0;
+  return trace.reduce((acc, t) => acc * t.cu, 1);
+}
+
+// ---------- Запуск ----------
+function run() {
+  rules.forEach(r => delete r.fired);
+
+  const facts = {
+    age: Number(document.getElementById('age').value),
+    budget: Number(document.getElementById('budget').value),
+    restType: document.getElementById('restType').value,
+    vaccinated: document.getElementById('vaccinated').value,
+    visa: document.getElementById('visa').value,
+    season: document.getElementById('season').value,
+    passport: document.getElementById('passport').value,
+    chosen: false,
+    restrictions: false,
+    recommended: false
+  };
+
+  lastFacts = facts;
+  lastTrace = infer(facts);
+
+  const out = document.getElementById('result');
+  let html = '<h3>Результат</h3>';
+
+  if (facts.restType === '') {
+    html += '<p><b>Запросить уточнение типа отдыха</b></p>';
+  } else if (facts.refusal) {
+    html += `<p><b>${facts.refusal}</b></p>`;
+  } else if (facts.tour) {
+    const cu = totalCU(lastTrace.filter(t => t.concl.includes('T0') || t.concl.includes('T1') || t.concl === 'Тур рекомендован клиенту'));
+    html += `<p>Рекомендован: <b>${facts.tour}</b> (итоговая уверенность ${cu.toFixed(2)})</p>`;
+  } else {
+    html += '<p>Тур не подобран — недостаточно данных.</p>';
+  }
+
+  html += '<h4>Цепочка рассуждений</h4>';
+  lastTrace.forEach(t => {
+    html += `<div class="rule">Правило ${t.id}: ${t.concl} (КУ ${t.cu})</div>`;
+  });
+
+  html += '<button onclick="explain()">Почему?</button>';
+  out.innerHTML = html;
+
+  document.getElementById('explain').style.display = 'none';
+  document.getElementById('explain').innerHTML = '';
+}
+
+// ---------- Подсистема объяснений ----------
+function explain() {
+  const box = document.getElementById('explain');
+  let html = '<h4>Объяснение: почему получен такой результат?</h4>';
+
+  if (lastTrace.length === 0) {
+    html += '<p>Ни одно правило не сработало — фактов недостаточно.</p>';
+  } else {
+    lastTrace.forEach(t => {
+      html += `<div class="rule"><b>Правило ${t.id}</b> → ${t.concl} (КУ ${t.cu})</div>`;
+      html += '<div class="fact">Подтверждающие факты на момент срабатывания:</div>';
+      const s = t.snapshot;
+      html += `<div class="fact">возраст = ${s.age}; бюджет = ${s.budget}; тип отдыха = ${s.restType}; прививки = ${s.vaccinated}; виза = ${s.visa}; сезон = ${s.season}; паспорт = ${s.passport}; выбран тур = ${s.chosen}; ограничения = ${s.restrictions}</div>`;
+    });
+
+    const relevant = lastTrace.filter(t =>
+      t.concl.includes('T0') || t.concl.includes('T1') || t.concl === 'Тур рекомендован клиенту'
+    );
+    if (relevant.length > 0) {
+      const parts = relevant.map(t => t.cu.toFixed(2));
+      const total = relevant.reduce((acc, t) => acc * t.cu, 1);
+      html += `<div class="formula">Итоговая уверенность = ${parts.join(' × ')} = ${total.toFixed(2)}</div>`;
+    }
+  }
+
+  box.innerHTML = html;
+  box.style.display = 'block';
+}
+</script>
+</body>
+</html>
